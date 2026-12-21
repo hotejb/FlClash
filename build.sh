@@ -193,11 +193,26 @@ resolve_arch() {
     log_info "按设备 [$DEVICE] 的 ABI ($abi) 选择架构 $TARGET_ARCH"
 }
 
-# 构建结束后还原临时改动的 pubspec.yaml（env.json 已不受版本控制，无需还原）
+# 构建结束后还原临时改动的 pubspec.yaml（env.json 已不受版本控制，无需还原）；
+# 构建过程会按本机 Flutter 重新生成 lib/l10n 等受版本控制的文件，这类构建前没有改动、
+# 构建中才变的文件也一并还原，免得下次 --sync 因为“未提交的改动”而拒绝
 PUBSPEC_BACKUP=""
+DIRTY_BEFORE_BUILD=""
+modified_tracked_files() {
+    git diff --name-only --ignore-submodules HEAD 2>/dev/null || true
+}
 restore_after_build() {
     if [[ -n "$PUBSPEC_BACKUP" ]]; then
         mv "$PUBSPEC_BACKUP" pubspec.yaml
+    fi
+    local file restored=()
+    while IFS= read -r file; do
+        [[ -n "$file" ]] || continue
+        grep -qxF -- "$file" <<< "$DIRTY_BEFORE_BUILD" && continue
+        git checkout --quiet HEAD -- "$file" && restored+=("$file")
+    done < <(modified_tracked_files)
+    if [[ ${#restored[@]} -gt 0 ]]; then
+        log_info "已还原构建过程中改动的受版本控制文件: ${restored[*]}"
     fi
     if [[ -n "${BUILD_MARKER:-}" ]]; then
         rm -f "$BUILD_MARKER"
@@ -254,6 +269,7 @@ build_package() {
     fi
 
     BUILD_MARKER="$(mktemp -t flclash-build)"
+    DIRTY_BEFORE_BUILD="$(modified_tracked_files)"
     trap restore_after_build EXIT
 
     raise_build_number
