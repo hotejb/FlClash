@@ -500,3 +500,25 @@ Core's fat LTO link runs again whatever is cached.
 bash tool/worktrees.sh list       # every worktree with owner tool and dirty/clean state
 bash tool/worktrees.sh prune      # remove clean worktrees; add --force to drop dirty ones too
 ```
+
+## Syncing With Upstream (hotejb fork)
+
+`tool/sync_upstream.sh` replays the fork's own commits onto the official `origin/main` and keeps the result only when
+`tool/verify_sync.sh` passes: `cargo check` of the Concord workspace, `flutter analyze` on tracked paths and the
+`setup_hooks` tests; `--full` adds `make core-test`, `tool/test.dart` and an arm64 Android package. A failing gate or a
+replay conflict restores the branch, and nothing is pushed. A conflict `git rerere` already holds a resolution for is
+taken from it, so resolve a new one once by hand and the next sync gets past it. When upstream removes or moves a file a
+fork commit patched, the changes to that file are dropped (and a commit left empty is skipped) with a warning, and the
+gate decides whether the fork still builds without them.
+
+The fork's commits are the ones after `refs/sync/upstream-base`, the upstream commit the last successful sync built on.
+A fresh checkout falls back to the merge base; set it by hand when that is wrong:
+`git update-ref refs/sync/upstream-base <upstream commit>`. The branch is rebuilt on every sync, so it is force-pushed
+with a lease. `FORK_REMOTE` names the push remote (default `hotejb`); `UPSTREAM_BRANCH=dev` follows `dev` instead.
+
+```bash
+./build.sh --sync --push           # sync, gate, push, then build and install on the connected device
+tool/sync_upstream.sh              # sync and quick gate only
+tool/sync_upstream.sh --push-main  # also move the fork's main
+tool/verify_sync.sh --full         # the full gate
+```
