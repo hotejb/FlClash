@@ -19,6 +19,20 @@ esac
 
 step() { echo "==> $1"; }
 
+# pub get and the build rewrite tracked generated files in the local Flutter's
+# style, and the next sync refuses a dirty tree. Files already modified before
+# the gate are left alone.
+modified_tracked() { git diff --name-only --ignore-submodules HEAD; }
+dirty_before="$(modified_tracked)"
+restore_generated() {
+  local file
+  while IFS= read -r file; do
+    [[ -n "$file" ]] || continue
+    grep -qxF -- "$file" <<<"$dirty_before" || git checkout --quiet HEAD -- "$file"
+  done < <(modified_tracked)
+}
+trap restore_generated EXIT
+
 verify_core() {
   step "core: cargo check (Concord)"
   (cd concord && cargo check --locked --workspace --all-targets)
